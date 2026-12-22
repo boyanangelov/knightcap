@@ -35,9 +35,10 @@ enum Route: String, CaseIterable, Identifiable {
     }
 }
 
-/// Shared UI state between the status-item menu and the SwiftUI content.
+/// Shared UI state between the menu and the SwiftUI content.
 final class AppState: ObservableObject {
     @Published var route: Route = .puzzles
+    @Published var alwaysOnTop = false
     /// Incremented to request a reload of the current page.
     @Published var reloadToken = 0
 }

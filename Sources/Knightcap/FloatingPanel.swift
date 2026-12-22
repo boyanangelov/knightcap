@@ -1,10 +1,10 @@
 import AppKit
 
-/// Always-on-top, resizable window that hides instead of closing.
-final class FloatingPanel: NSPanel {
+/// Resizable square window that hides instead of closing and supports optional Always on Top.
+final class FloatingPanel: NSWindow {
     init(contentView: NSView) {
         super.init(
-            contentRect: NSRect(x: 0, y: 0, width: 520, height: 520),
+            contentRect: NSRect(x: 0, y: 0, width: 560, height: 560),
             styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
@@ -12,14 +12,12 @@ final class FloatingPanel: NSPanel {
         title = "Knightcap"
         titleVisibility = .hidden
         titlebarAppearsTransparent = true
-        level = .floating
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        level = .normal
         isReleasedWhenClosed = false
-        hidesOnDeactivate = false
         isMovableByWindowBackground = true
         appearance = NSAppearance(named: .darkAqua)
-        backgroundColor = NSColor(red: 0.086, green: 0.082, blue: 0.071, alpha: 1)
-        aspectRatio = NSSize(width: 1, height: 1) // keep the window square while resizing
+        backgroundColor = NSColor(srgbRed: 0.067, green: 0.067, blue: 0.067, alpha: 1) // #111111 Cybernetic dark paper
+        aspectRatio = NSSize(width: 1, height: 1)
         minSize = NSSize(width: 360, height: 360)
         self.contentView = contentView
         if !setFrameUsingName("KnightcapPanel") { center() }
@@ -31,7 +29,13 @@ final class FloatingPanel: NSPanel {
 
     override func performClose(_ sender: Any?) { hide() }
 
+    func setAlwaysOnTop(_ onTop: Bool) {
+        level = onTop ? .floating : .normal
+        collectionBehavior = onTop ? [.canJoinAllSpaces, .fullScreenAuxiliary] : []
+    }
+
     func show() {
+        deminiaturize(nil)
         NSApp.activate(ignoringOtherApps: true)
         makeKeyAndOrderFront(nil)
     }

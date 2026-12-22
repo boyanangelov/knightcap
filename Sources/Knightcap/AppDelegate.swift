@@ -4,21 +4,18 @@ import Carbon.HIToolbox
 import ServiceManagement
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private var statusItem: NSStatusItem!
     private var panel: FloatingPanel!
     private var hotKey: HotKey?
     private let state = AppState()
+    private var loginItem: NSMenuItem?
+    private var onTopItem: NSMenuItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        panel = FloatingPanel(contentView: NSHostingView(rootView: ContentView(state: state)))
+        buildMainMenu()
 
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        if let button = statusItem.button {
-            button.image = AppDelegate.boardIcon()
-            button.target = self
-            button.action = #selector(statusClicked(_:))
-            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
-        }
+        panel = FloatingPanel(contentView: NSHostingView(rootView: ContentView(state: state, onToggleAlwaysOnTop: { [weak self] in
+            self?.toggleAlwaysOnTop()
+        })))
 
         hotKey = HotKey(keyCode: UInt32(kVK_ANSI_P), modifiers: UInt32(optionKey | cmdKey)) { [weak self] in
             DispatchQueue.main.async { self?.panel.toggle() }
@@ -27,63 +24,58 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.show()
     }
 
-    @objc private func statusClicked(_ sender: NSStatusBarButton) {
-        let event = NSApp.currentEvent
-        if event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true {
-            showMenu()
-        } else {
-            panel.toggle()
-        }
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        panel.show()
+        return true
     }
 
-    private func showMenu() {
+    private func buildMainMenu() {
         let menu = NSMenu()
+
+        // App menu
+        let appMenu = NSMenu()
+        menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = appMenu
+        let login = NSMenuItem(title: "Start at Login", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
+        login.target = self
+        login.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        appMenu.addItem(login)
+        loginItem = login
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "Quit Knightcap", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+
+        // Edit menu
+        let edit = NSMenu(title: "Edit")
+        menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = edit
+        for (title, cmd, key) in [("Undo", "undo:", "z"), ("Cut", "cut:", "x"), ("Copy", "copy:", "c"), ("Paste", "paste:", "v"), ("Select All", "selectAll:", "a")] {
+            edit.addItem(withTitle: title, action: Selector(cmd), keyEquivalent: key)
+        }
+
+        // View menu
+        let view = NSMenu(title: "View")
+        menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = view
         for (i, route) in Route.allCases.enumerated() {
             let item = NSMenuItem(title: route.menuTitle, action: #selector(openRoute(_:)), keyEquivalent: "\(i + 1)")
             item.target = self
             item.representedObject = route.rawValue
-            item.state = state.route == route ? .on : .off
-            menu.addItem(item)
+            view.addItem(item)
         }
-        menu.addItem(.separator())
-        let reload = NSMenuItem(title: "Reload", action: #selector(reload), keyEquivalent: "r")
+        view.addItem(.separator())
+        let reload = NSMenuItem(title: "Reload", action: #selector(reloadPage), keyEquivalent: "r")
         reload.target = self
-        menu.addItem(reload)
-        menu.addItem(.separator())
-        let login = NSMenuItem(title: "Start at Login", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
-        login.target = self
-        login.state = SMAppService.mainApp.status == .enabled ? .on : .off
-        menu.addItem(login)
-        menu.addItem(NSMenuItem(title: "Quit Knightcap", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        view.addItem(reload)
+        let onTop = NSMenuItem(title: "Always on Top", action: #selector(toggleAlwaysOnTop), keyEquivalent: "t")
+        onTop.target = self
+        onTop.state = state.alwaysOnTop ? .on : .off
+        view.addItem(onTop)
+        onTopItem = onTop
 
-        statusItem.menu = menu
-        statusItem.button?.performClick(nil)
-        statusItem.menu = nil // restore left-click toggling
-    }
+        // Window menu
+        let windows = NSMenu(title: "Window")
+        menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = windows
+        windows.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windows.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
 
-    /// Square 4×4 chessboard glyph for the menu bar (template image, adapts to light/dark).
-    static func boardIcon() -> NSImage {
-        let size: CGFloat = 16
-        let img = NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
-            let inset = rect.insetBy(dx: 1, dy: 1)
-            let frame = NSBezierPath(roundedRect: inset, xRadius: 2.5, yRadius: 2.5)
-            NSColor.black.setStroke()
-            frame.lineWidth = 1.4
-            frame.stroke()
-            frame.addClip()
-            let cell = inset.width / 4
-            NSColor.black.setFill()
-            for row in 0..<4 {
-                for col in 0..<4 where (row + col) % 2 == 0 {
-                    NSRect(x: inset.minX + CGFloat(col) * cell, y: inset.minY + CGFloat(row) * cell,
-                           width: cell, height: cell).fill()
-                }
-            }
-            return true
-        }
-        img.isTemplate = true
-        img.accessibilityDescription = "Knightcap"
-        return img
+        NSApp.mainMenu = menu
     }
 
     @objc private func openRoute(_ sender: NSMenuItem) {
@@ -91,6 +83,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             state.route = route
         }
         panel.show()
+    }
+
+    @objc private func toggleAlwaysOnTop() {
+        state.alwaysOnTop.toggle()
+        panel.setAlwaysOnTop(state.alwaysOnTop)
+        onTopItem?.state = state.alwaysOnTop ? .on : .off
     }
 
     @objc private func toggleLaunchAtLogin() {
@@ -105,10 +103,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let alert = NSAlert()
             alert.messageText = "Couldn't change Start at Login"
             alert.informativeText = error.localizedDescription
-                + "\n\nTip: move Knightcap.app to /Applications first."
             alert.runModal()
         }
+        loginItem?.state = service.status == .enabled ? .on : .off
     }
 
-    @objc private func reload() { state.reloadToken += 1; panel.show() }
+    @objc private func reloadPage() {
+        state.reloadToken += 1
+        panel.show()
+    }
 }
